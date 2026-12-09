@@ -5,6 +5,14 @@ from yaml2ics import event_from_yaml, files_to_events
 from .util import parse_yaml
 
 
+def extra_lines(event, name):
+    return [
+        line.serialize().replace("\r\n ", "")
+        for line in event.extra
+        if line.name == name
+    ]
+
+
 def test_basic_structure():
     event = event_from_yaml(
         parse_yaml(
@@ -84,14 +92,57 @@ def test_exception():
             """
         )
     )
-    event_str = event.serialize()
-    # DTEND exists and is the next day, calendar tools import this
-    # correctly as being a one-day event
-    assert (
-        "EXDATE;TZID=/ics.py/2020.1/America/Los_Angeles:20220713,20220714T060000"
-        in event_str
+    # 2022-07-13 removes all six occurrences on that day (Los Angeles time);
+    # 2022-07-14 06:00:00 removes only the 06:00 Los Angeles occurrence
+    assert extra_lines(event, "EXDATE") == [
+        "EXDATE:20220713T090000Z,20220713T130000Z,20220713T170000Z,"
+        "20220713T210000Z,20220714T010000Z,20220714T050000Z,20220714T130000Z"
+    ]
+    assert extra_lines(event, "RDATE") == ["RDATE:20221224T140000Z"]
+
+
+def test_exception_dates_in_utc():
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Biweekly call
+            begin: 2022-09-20 23:00:00 +00:00
+            end: 2022-09-21 00:00:00 +00:00
+            repeat:
+              interval:
+                days: 14
+              until: 2025-01-01 00:00:00 +00:00
+              except_on:
+                - 2023-05-30
+              also_on:
+                - 2023-05-31
+            """
+        )
     )
-    assert "RDATE;TZID=/ics.py/2020.1/America/Los_Angeles:20221224T060000" in event_str
+    # Dates resolve to the event's start time on that day
+    assert extra_lines(event, "EXDATE") == ["EXDATE:20230530T230000Z"]
+    assert extra_lines(event, "RDATE") == ["RDATE:20230531T230000Z"]
+
+
+def test_all_day_exception():
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Earth Day
+            begin: 2021-04-22
+            repeat:
+              interval:
+                years: 1
+              until: 2030-04-22
+              except_on:
+                - 2025-04-22
+              also_on:
+                - 2025-04-23
+            """
+        )
+    )
+    assert extra_lines(event, "EXDATE") == ["EXDATE;VALUE=DATE:20250422"]
+    assert extra_lines(event, "RDATE") == ["RDATE;VALUE=DATE:20250423"]
 
 
 def test_event_with_time_range():

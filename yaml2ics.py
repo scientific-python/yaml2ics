@@ -27,13 +27,6 @@ interval_type = {
 }
 
 
-def datetime_to_str(date):
-    if isinstance(date, datetime.datetime):
-        return datetime.datetime.strftime(date, "%Y%m%dT%H%M%S%z")
-    elif isinstance(date, datetime.date):
-        return datetime.datetime.strftime(date, "%Y%m%d%z")
-
-
 def utcnow():
     return datetime.datetime.now(datetime.UTC).replace(tzinfo=dateutil.tz.UTC)
 
@@ -44,18 +37,57 @@ def gettz(tzname: str) -> datetime.tzinfo:
     return _gettz(tzname)
 
 
-# See RFC2445, 4.8.5 REcurrence Component Properties
-# This function can be used to add a list of e.g. exception dates (EXDATE) or
-# recurrence dates (RDATE) to a reoccurring event
-def add_recurrence_property(
-    event: ics.Event, property_name, dates: map, tz: datetime.tzinfo = dateutil.tz.UTC
-):
+def _localize(value: datetime.date, tz: datetime.tzinfo) -> datetime.datetime:
+    """Return `value` as an aware datetime; dates map to midnight."""
+    if not isinstance(value, datetime.datetime):
+        value = datetime.datetime.combine(value, datetime.time())
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=tz)
+    return value
+
+
+def _recurrence_dates(
+    event: ics.Event, rrule: dateutil.rrule.rrule, dates: list, exclude: bool
+) -> list[str]:
+    """Format `except_on` / `also_on` entries as EXDATE / RDATE values.
+
+    For all-day events, each entry becomes a DATE.  For timed events, each
+    entry becomes a UTC DATE-TIME.  A bare date selects every occurrence on
+    that day (when excluding), or the event's start time on that day (when
+    adding).
+    """
+    if event.all_day:
+        return sorted({d.strftime("%Y%m%d") for d in dates})
+
+    begin = event.begin
+    tz = begin.tzinfo
+    instants = set()
+    for d in dates:
+        if isinstance(d, datetime.datetime):
+            instants.add(_localize(d, tz))
+        elif exclude:
+            day_start = _localize(d, tz)
+            day_end = day_start + datetime.timedelta(days=1)
+            instants.update(
+                o
+                for o in rrule.between(day_start, day_end, inc=True)
+                if o.astimezone(tz).date() == d
+            )
+        else:
+            instants.add(datetime.datetime.combine(d, begin.time(), tzinfo=tz))
+
+    return sorted(
+        i.astimezone(dateutil.tz.UTC).strftime("%Y%m%dT%H%M%SZ") for i in instants
+    )
+
+
+# See RFC 5545, 3.8.5 Recurrence Component Properties
+def add_recurrence_property(event: ics.Event, property_name: str, dates: list[str]):
+    if not dates:
+        return
+    params = {"VALUE": ["DATE"]} if event.all_day else {}
     event.extra.append(
-        ics.ContentLine(
-            name=property_name,
-            params={"TZID": [str(ics.Timezone.from_tzinfo(tz))]},
-            value=",".join(dates),
-        )
+        ics.ContentLine(name=property_name, params=params, value=",".join(dates))
     )
 
 
@@ -140,13 +172,31 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
             )
         )
 
-        if "except_on" in repeat:
-            exdates = [datetime_to_str(rdate) for rdate in repeat["except_on"]]
-            add_recurrence_property(event, "EXDATE", exdates, tz)
-
-        if "also_on" in repeat:
-            rdates = [datetime_to_str(rdate) for rdate in repeat["also_on"]]
-            add_recurrence_property(event, "RDATE", rdates, tz)
+        if "except_on" in repeat or "also_on" in repeat:
+            # Expanded rule, used to find the occurrences on excluded days
+            if event.all_day:
+                expanded = None
+            else:
+                expanded = dateutil.rrule.rrule(
+                    freq=interval_type[interval_measure],
+                    interval=interval[interval_measure],
+                    until=_localize(repeat["until"], event.begin.tzinfo),
+                    dtstart=event.begin,
+                )
+            add_recurrence_property(
+                event,
+                "EXDATE",
+                _recurrence_dates(
+                    event, expanded, repeat.get("except_on", []), exclude=True
+                ),
+            )
+            add_recurrence_property(
+                event,
+                "RDATE",
+                _recurrence_dates(
+                    event, expanded, repeat.get("also_on", []), exclude=False
+                ),
+            )
 
     if ics_custom:
         for line in ics_custom.split("\n"):
