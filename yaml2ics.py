@@ -47,15 +47,18 @@ def _localize(value: datetime.date, tz: datetime.tzinfo) -> datetime.datetime:
 
 
 def _recurrence_dates(
-    event: ics.Event, rrule: dateutil.rrule.rrule, dates: list, exclude: bool
+    event: ics.Event,
+    occurrences: dateutil.rrule.rrule,
+    dates: list,
+    exclude: bool,
 ) -> list[str]:
     """Format `except_on` / `also_on` entries as EXDATE / RDATE values.
 
     For all-day events, each entry becomes a DATE.  For timed events, each
     entry becomes a UTC DATE-TIME.  A bare date selects every occurrence on
     that day (when excluding), or the event's start time on that day (when
-    adding).  `rrule` is the expanded rule (yields each occurrence as a
-    datetime in the event timezone).
+    adding).  `occurrences` is a dateutil rule that calculates the event's
+    occurrences (in the event timezone).
     """
     if event.all_day:
         return sorted({d.strftime("%Y%m%d") for d in dates})
@@ -71,7 +74,7 @@ def _recurrence_dates(
             day_end = day_start + datetime.timedelta(days=1)
             instants.update(
                 o
-                for o in rrule.between(day_start, day_end, inc=True)
+                for o in occurrences.between(day_start, day_end, inc=True)
                 if o.astimezone(tz).date() == d
             )
         else:
@@ -174,12 +177,12 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
         )
 
         if "except_on" in repeat or "also_on" in repeat:
-            # Expanded rule (yields each occurrence as a datetime in the event
-            # timezone), used to find the occurrences on excluded days
+            # Rule that calculates the event's occurrences (in the event timezone),
+            # used to find the occurrences on excluded days
             if event.all_day:
-                expanded = None
+                occurrences = None
             else:
-                expanded = dateutil.rrule.rrule(
+                occurrences = dateutil.rrule.rrule(
                     freq=interval_type[interval_measure],
                     interval=interval[interval_measure],
                     until=_localize(repeat["until"], event.begin.tzinfo),
@@ -189,14 +192,14 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
                 event,
                 "EXDATE",
                 _recurrence_dates(
-                    event, expanded, repeat.get("except_on", []), exclude=True
+                    event, occurrences, repeat.get("except_on", []), exclude=True
                 ),
             )
             add_recurrence_property(
                 event,
                 "RDATE",
                 _recurrence_dates(
-                    event, expanded, repeat.get("also_on", []), exclude=False
+                    event, occurrences, repeat.get("also_on", []), exclude=False
                 ),
             )
 
