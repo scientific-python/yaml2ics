@@ -145,6 +145,68 @@ def test_all_day_exception():
     assert extra_lines(event, "RDATE") == ["RDATE;VALUE=DATE:20250423"]
 
 
+def test_exception_day_boundaries():
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Twice daily
+            timezone: America/Los_Angeles
+            begin: 2022-07-01 00:00:00
+            duration: {minutes: 60}
+            repeat:
+              interval:
+                hours: 12
+              until: 2022-07-31
+              except_on:
+                - 2022-07-13
+            """
+        )
+    )
+    # 00:00 and 12:00 on 13 July are excluded; 00:00 on 14 July is kept
+    assert extra_lines(event, "EXDATE") == ["EXDATE:20220713T070000Z,20220713T190000Z"]
+
+
+def test_exception_with_explicit_offset():
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Every four hours
+            timezone: America/Los_Angeles
+            begin: 2022-07-01 10:00:00
+            duration: {minutes: 60}
+            repeat:
+              interval:
+                hours: 4
+              until: 2022-07-31
+              except_on:
+                - 2022-07-14 13:00:00 +00:00
+            """
+        )
+    )
+    # The explicit offset applies, not the event timezone
+    assert extra_lines(event, "EXDATE") == ["EXDATE:20220714T130000Z"]
+
+
+def test_exception_without_occurrences():
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Daily
+            begin: 2022-07-01 10:00:00
+            duration: {minutes: 60}
+            repeat:
+              interval:
+                days: 1
+              until: 2022-07-10
+              except_on:
+                - 2022-08-01
+            """
+        )
+    )
+    assert extra_lines(event, "EXDATE") == []
+    assert extra_lines(event, "RDATE") == []
+
+
 def test_event_with_time_range():
     event = event_from_yaml(
         parse_yaml(
