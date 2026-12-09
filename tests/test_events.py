@@ -128,11 +128,16 @@ def test_exception_dates_in_utc():
 
 
 def test_all_day_exception():
-    """All-day events emit dates with VALUE=DATE."""
+    """All-day events emit except_on/also_on dates with VALUE=DATE.
+
+    All-day events fall on the same date everywhere in the world, so
+    no need to worry about timezones.
+    """
     event = event_from_yaml(
         parse_yaml(
             """
             summary: Earth Day
+            timezone: Asia/Tokyo
             begin: 2021-04-22
             repeat:
               interval:
