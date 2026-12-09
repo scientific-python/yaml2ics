@@ -54,7 +54,8 @@ def _recurrence_dates(
     For all-day events, each entry becomes a DATE.  For timed events, each
     entry becomes a UTC DATE-TIME.  A bare date selects every occurrence on
     that day (when excluding), or the event's start time on that day (when
-    adding).
+    adding).  `rrule` is the expanded rule (yields each occurrence as a
+    datetime in the event timezone).
     """
     if event.all_day:
         return sorted({d.strftime("%Y%m%d") for d in dates})
@@ -173,7 +174,8 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
         )
 
         if "except_on" in repeat or "also_on" in repeat:
-            # Expanded rule, used to find the occurrences on excluded days
+            # Expanded rule (yields each occurrence as a datetime in the event
+            # timezone), used to find the occurrences on excluded days
             if event.all_day:
                 expanded = None
             else:

@@ -73,6 +73,7 @@ def test_rrule():
 
 
 def test_exception():
+    """Dates and datetimes without an offset are read in the event timezone."""
     event = event_from_yaml(
         parse_yaml(
             """
@@ -98,10 +99,12 @@ def test_exception():
         "EXDATE:20220713T090000Z,20220713T130000Z,20220713T170000Z,"
         "20220713T210000Z,20220714T010000Z,20220714T050000Z,20220714T130000Z"
     ]
+    # 06:00 Pacific Standard Time is 14:00 UTC
     assert extra_lines(event, "RDATE") == ["RDATE:20221224T140000Z"]
 
 
 def test_exception_dates_in_utc():
+    """Dates on a UTC event resolve to the event start time."""
     event = event_from_yaml(
         parse_yaml(
             """
@@ -125,6 +128,7 @@ def test_exception_dates_in_utc():
 
 
 def test_all_day_exception():
+    """All-day events emit dates with VALUE=DATE."""
     event = event_from_yaml(
         parse_yaml(
             """
@@ -146,6 +150,7 @@ def test_all_day_exception():
 
 
 def test_exception_day_boundaries():
+    """A date excludes the occurrence at its own midnight, not the next one."""
     event = event_from_yaml(
         parse_yaml(
             """
@@ -167,6 +172,7 @@ def test_exception_day_boundaries():
 
 
 def test_exception_with_explicit_offset():
+    """A datetime with an offset is read in that offset, not the event timezone."""
     event = event_from_yaml(
         parse_yaml(
             """
@@ -188,6 +194,7 @@ def test_exception_with_explicit_offset():
 
 
 def test_exception_without_occurrences():
+    """A date that matches no occurrence emits no EXDATE line."""
     event = event_from_yaml(
         parse_yaml(
             """
