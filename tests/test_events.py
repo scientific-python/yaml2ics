@@ -155,7 +155,11 @@ def test_all_day_exception():
 
 
 def test_exception_day_boundaries():
-    """A date excludes the occurrence at its own midnight, not the next one."""
+    """A date excludes occurrences from 00:00 on that day up to 00:00 on the next day.
+
+    The occurrence at 00:00 on the date is excluded; the one at 00:00 on the
+    next day is kept.
+    """
     event = event_from_yaml(
         parse_yaml(
             """
@@ -172,7 +176,9 @@ def test_exception_day_boundaries():
             """
         )
     )
-    # 00:00 and 12:00 on 13 July are excluded; 00:00 on 14 July is kept
+    # Los Angeles is at UTC-7 in July:
+    # 00:00 and 12:00 on 13 July are 07:00 and 19:00 UTC, and are excluded;
+    # 00:00 on 14 July is 07:00 UTC on 14 July, and is kept
     assert extra_lines(event, "EXDATE") == ["EXDATE:20220713T070000Z,20220713T190000Z"]
 
 
