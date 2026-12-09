@@ -1,5 +1,7 @@
 import io
 
+import pytest
+
 from yaml2ics import event_from_yaml, files_to_events
 
 from .util import parse_yaml
@@ -183,46 +185,91 @@ def test_exception_day_boundaries():
 
 
 def test_exception_with_explicit_offset():
-    """A datetime with an offset is read in that offset, not the event timezone."""
+    """An offset in `except_on`, as in `begin`, selects that exact moment."""
     event = event_from_yaml(
         parse_yaml(
             """
-            summary: Every four hours
+            summary: Biweekly call
+            begin: 2022-09-20 23:00:00 +00:00
+            end: 2022-09-21 00:00:00 +00:00
+            repeat:
+              interval:
+                days: 14
+              until: 2025-01-01 00:00:00 +00:00
+              except_on:
+                - 2023-05-30 23:00:00 +00:00
+            """
+        )
+    )
+    assert extra_lines(event, "EXDATE") == ["EXDATE:20230530T230000Z"]
+
+
+def test_exception_across_dst():
+    """Exclusions use the UTC offset of their own date, not of `begin`."""
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Weekly
             timezone: America/Los_Angeles
             begin: 2022-07-01 10:00:00
             duration: {minutes: 60}
             repeat:
               interval:
-                hours: 4
-              until: 2022-07-31
+                weeks: 1
+              until: 2022-12-31
               except_on:
-                - 2022-07-14 13:00:00 +00:00
+                - 2022-07-08 10:00:00
+                - 2022-12-02 10:00:00
+                - 2022-12-09
             """
         )
     )
-    # The explicit offset applies, not the event timezone
-    assert extra_lines(event, "EXDATE") == ["EXDATE:20220714T130000Z"]
+    # 10:00 Los Angeles is 17:00 UTC in summer (UTC-7) and 18:00 UTC in winter (UTC-8)
+    assert extra_lines(event, "EXDATE") == [
+        "EXDATE:20220708T170000Z,20221202T180000Z,20221209T180000Z"
+    ]
 
 
-def test_exception_without_occurrences():
-    """A date that matches no occurrence emits no EXDATE line."""
-    event = event_from_yaml(
-        parse_yaml(
-            """
-            summary: Daily
-            begin: 2022-07-01 10:00:00
-            duration: {minutes: 60}
-            repeat:
-              interval:
-                days: 1
-              until: 2022-07-10
-              except_on:
-                - 2022-08-01
-            """
-        )
-    )
-    assert extra_lines(event, "EXDATE") == []
-    assert extra_lines(event, "RDATE") == []
+@pytest.mark.parametrize(
+    "except_on",
+    [
+        "2022-07-12",  # no occurrence on that day
+        "2022-07-05 11:00:00",  # wrong time
+        "2022-12-02 10:00:00 -07:00",  # summer offset in winter
+    ],
+)
+def test_exception_without_occurrence(except_on):
+    """An `except_on` entry that matches no occurrence raises an error."""
+    yaml = f"""
+        summary: Weekly
+        timezone: America/Los_Angeles
+        begin: 2022-07-01 10:00:00
+        duration: {{minutes: 60}}
+        repeat:
+          interval:
+            weeks: 1
+          until: 2022-12-31
+          except_on:
+            - {except_on}
+        """
+    with pytest.raises(RuntimeError, match="does not match any occurrence"):
+        event_from_yaml(parse_yaml(yaml))
+
+
+def test_all_day_exception_without_occurrence():
+    """An all-day `except_on` date that matches no occurrence raises an error."""
+    yaml = """
+        summary: Earth Day
+        begin: 2021-04-22
+        repeat:
+          interval:
+            years: 1
+          until: 2030-04-22
+          except_on:
+            - 2025-04-23
+        """
+    with pytest.raises(RuntimeError, match="does not match any occurrence"):
+        event_from_yaml(parse_yaml(yaml))
 
 
 def test_event_with_time_range():

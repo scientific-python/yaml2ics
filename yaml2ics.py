@@ -59,26 +59,48 @@ def _recurrence_dates(
     that day (when excluding), or the event's start time on that day (when
     adding).  `occurrences` is a dateutil rule that calculates the event's
     occurrences (in the event timezone).
+
+    Raises RuntimeError if an `except_on` entry matches no occurrence.
     """
+
+    def no_match(value):
+        return RuntimeError(
+            f"Error: except_on entry `{value}` does not match any occurrence "
+            f"of event `{event.summary}`"
+        )
+
     if event.all_day:
-        return sorted({d.strftime("%Y%m%d") for d in dates})
+        days = {d.date() if isinstance(d, datetime.datetime) else d for d in dates}
+        if exclude:
+            for day in days:
+                midnight = _localize(day, None)
+                if not occurrences.between(midnight, midnight, inc=True):
+                    raise no_match(day)
+        return sorted(day.strftime("%Y%m%d") for day in days)
 
     begin = event.begin
     tz = begin.tzinfo
     instants = set()
     for d in dates:
         if isinstance(d, datetime.datetime):
-            instants.add(_localize(d, tz))
+            instant = _localize(d, tz)
+            if exclude:
+                matches = occurrences.between(instant, instant, inc=True)
+            else:
+                matches = [instant]
         elif exclude:
             day_start = _localize(d, tz)
             day_end = day_start + datetime.timedelta(days=1)
-            instants.update(
+            matches = [
                 o
                 for o in occurrences.between(day_start, day_end, inc=True)
                 if o.astimezone(tz).date() == d
-            )
+            ]
         else:
-            instants.add(datetime.datetime.combine(d, begin.time(), tzinfo=tz))
+            matches = [datetime.datetime.combine(d, begin.time(), tzinfo=tz)]
+        if not matches:
+            raise no_match(d)
+        instants.update(matches)
 
     return sorted(
         i.astimezone(dateutil.tz.UTC).strftime("%Y%m%dT%H%M%SZ") for i in instants
@@ -178,16 +200,13 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
 
         if "except_on" in repeat or "also_on" in repeat:
             # Rule that calculates the event's occurrences (in the event timezone),
-            # used to find the occurrences on excluded days
-            if event.all_day:
-                occurrences = None
-            else:
-                occurrences = dateutil.rrule.rrule(
-                    freq=interval_type[interval_measure],
-                    interval=interval[interval_measure],
-                    until=_localize(repeat["until"], event.begin.tzinfo),
-                    dtstart=event.begin,
-                )
+            # used to find and check the occurrences in `except_on`
+            occurrences = dateutil.rrule.rrule(
+                freq=interval_type[interval_measure],
+                interval=interval[interval_measure],
+                until=_localize(repeat["until"], event.begin.tzinfo),
+                dtstart=event.begin,
+            )
             add_recurrence_property(
                 event,
                 "EXDATE",
