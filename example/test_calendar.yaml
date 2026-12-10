@@ -31,7 +31,7 @@ events:
       interval:
         # seconds, minutes, hours, days, weeks, months, years
         weeks: 1
-      until: 2022-12-31 # required; includes occurrences on this day
+      until: 2022-12-31 # optional; includes occurrences on this day
 
   - summary: Recurring event with exception and additional date
     begin: 2022-07-01 10:00:00
@@ -40,7 +40,7 @@ events:
       interval:
         # seconds, minutes, hours, days, weeks, months, years
         hours: 4
-      until: 2022-07-31 # required
+      until: 2022-07-31
       except_on: # each entry must match an occurrence
         - 2022-07-13 # all occurrences on this day
         - 2022-07-14 06:00:00 # only the occurrence at this time

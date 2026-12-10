@@ -86,7 +86,7 @@ For a multi-day event, give the last day as `end`, or give a
   repeat:
     interval:
       weeks: 1 # seconds, minutes, hours, days, weeks, months, or years
-    until: 2022-12-31 # required
+    until: 2022-12-31 # optional
     except_on:
       - 2022-07-15 # all occurrences on that day
       - 2022-07-22 10:00:00 # only the occurrence at that time
@@ -95,7 +95,8 @@ For a multi-day event, give the last day as `end`, or give a
       - 2022-07-23 14:00:00
 ```
 
-- `until` is inclusive. A date includes all occurrences that start on
+- `until` is optional; without it, the event repeats without end.
+  `until` is inclusive. A date includes all occurrences that start on
   or before that day. A date and time includes all occurrences that
   start at or before that time.
 - `except_on` removes occurrences. A date removes all occurrences on
