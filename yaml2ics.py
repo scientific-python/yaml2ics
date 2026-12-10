@@ -38,7 +38,7 @@ def gettz(tzname: str) -> datetime.tzinfo:
 
 
 def _localize(value: datetime.date, tz: datetime.tzinfo) -> datetime.datetime:
-    """Return `value` as an aware datetime; dates map to midnight."""
+    """Return `value` as a datetime in `tz`; dates map to midnight."""
     if not isinstance(value, datetime.datetime):
         value = datetime.datetime.combine(value, datetime.time())
     if value.tzinfo is None:
@@ -46,21 +46,30 @@ def _localize(value: datetime.date, tz: datetime.tzinfo) -> datetime.datetime:
     return value
 
 
-def _recurrence_dates(
-    event: ics.Event,
-    occurrences: dateutil.rrule.rrule,
-    dates: list,
-    exclude: bool,
+def _format_dates(event: ics.Event, values: set) -> list[str]:
+    """Format EXDATE / RDATE values: DATEs for all-day events, else UTC DATE-TIMEs."""
+    if event.all_day:
+        return sorted(v.strftime("%Y%m%d") for v in values)
+    return sorted(
+        v.astimezone(dateutil.tz.UTC).strftime("%Y%m%dT%H%M%SZ") for v in values
+    )
+
+
+def _as_date(value: datetime.date) -> datetime.date:
+    return value.date() if isinstance(value, datetime.datetime) else value
+
+
+def _exclusion_dates(
+    event: ics.Event, occurrences: dateutil.rrule.rrule, dates: list
 ) -> list[str]:
-    """Format `except_on` / `also_on` entries as EXDATE / RDATE values.
+    """Return the EXDATE values for the `except_on` entries.
 
-    For all-day events, each entry becomes a DATE.  For timed events, each
-    entry becomes a UTC DATE-TIME.  A bare date selects every occurrence on
-    that day (when excluding), or the event's start time on that day (when
-    adding).  `occurrences` is a dateutil rule that calculates the event's
-    occurrences (in the event timezone).
+    A datetime selects the occurrence at that moment.  A date selects every
+    occurrence on that day, in the event timezone.  `occurrences` is a
+    dateutil rule that calculates the event's occurrences (in the event
+    timezone).
 
-    Raises RuntimeError if an `except_on` entry matches no occurrence.
+    Raises RuntimeError if an entry matches no occurrence.
     """
 
     def no_match(value):
@@ -70,25 +79,20 @@ def _recurrence_dates(
         )
 
     if event.all_day:
-        days = {d.date() if isinstance(d, datetime.datetime) else d for d in dates}
-        if exclude:
-            for day in days:
-                midnight = _localize(day, None)
-                if not occurrences.between(midnight, midnight, inc=True):
-                    raise no_match(day)
-        return sorted(day.strftime("%Y%m%d") for day in days)
+        days = {_as_date(d) for d in dates}
+        for day in days:
+            midnight = _localize(day, None)
+            if not occurrences.between(midnight, midnight, inc=True):
+                raise no_match(day)
+        return _format_dates(event, days)
 
-    begin = event.begin
-    tz = begin.tzinfo
+    tz = event.begin.tzinfo
     instants = set()
     for d in dates:
         if isinstance(d, datetime.datetime):
             instant = _localize(d, tz)
-            if exclude:
-                matches = occurrences.between(instant, instant, inc=True)
-            else:
-                matches = [instant]
-        elif exclude:
+            matches = occurrences.between(instant, instant, inc=True)
+        else:
             day_start = _localize(d, tz)
             day_end = day_start + datetime.timedelta(days=1)
             matches = [
@@ -96,15 +100,30 @@ def _recurrence_dates(
                 for o in occurrences.between(day_start, day_end, inc=True)
                 if o.astimezone(tz).date() == d
             ]
-        else:
-            matches = [datetime.datetime.combine(d, begin.time(), tzinfo=tz)]
         if not matches:
             raise no_match(d)
         instants.update(matches)
+    return _format_dates(event, instants)
 
-    return sorted(
-        i.astimezone(dateutil.tz.UTC).strftime("%Y%m%dT%H%M%SZ") for i in instants
-    )
+
+def _addition_dates(event: ics.Event, dates: list) -> list[str]:
+    """Return the RDATE values for the `also_on` entries.
+
+    A datetime adds an occurrence at that moment.  A date adds an occurrence
+    at the event's start time on that day, in the event timezone.
+    """
+    if event.all_day:
+        return _format_dates(event, {_as_date(d) for d in dates})
+
+    begin = event.begin
+    tz = begin.tzinfo
+    instants = {
+        _localize(d, tz)
+        if isinstance(d, datetime.datetime)
+        else datetime.datetime.combine(d, begin.time(), tzinfo=tz)
+        for d in dates
+    }
+    return _format_dates(event, instants)
 
 
 # See RFC 5545, 3.8.5 Recurrence Component Properties
@@ -198,7 +217,7 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
             )
         )
 
-        if "except_on" in repeat or "also_on" in repeat:
+        if "except_on" in repeat:
             # Rule that calculates the event's occurrences (in the event timezone),
             # used to find and check the occurrences in `except_on`
             occurrences = dateutil.rrule.rrule(
@@ -210,16 +229,12 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
             add_recurrence_property(
                 event,
                 "EXDATE",
-                _recurrence_dates(
-                    event, occurrences, repeat.get("except_on", []), exclude=True
-                ),
+                _exclusion_dates(event, occurrences, repeat["except_on"]),
             )
+
+        if "also_on" in repeat:
             add_recurrence_property(
-                event,
-                "RDATE",
-                _recurrence_dates(
-                    event, occurrences, repeat.get("also_on", []), exclude=False
-                ),
+                event, "RDATE", _addition_dates(event, repeat["also_on"])
             )
 
     if ics_custom:
