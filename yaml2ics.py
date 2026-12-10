@@ -207,12 +207,9 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
                 "hours, days, weeks, months, or years only",
             )
 
-        if "until" not in repeat:
-            raise RuntimeError("Error: must specify end date for repeating events")
-
         freq = interval_type[interval_measure]
         count = interval[interval_measure]
-        until = _until(event, repeat["until"])
+        until = _until(event, repeat["until"]) if "until" in repeat else None
 
         # Rule that calculates the event's occurrences (in the event timezone)
         occurrences = dateutil.rrule.rrule(
@@ -222,7 +219,8 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
         rrule = [f"FREQ={dateutil.rrule.FREQNAMES[freq]}"]
         if count != 1:
             rrule.append(f"INTERVAL={count}")
-        rrule.append(f"UNTIL={_format_dates(event, {until})[0]}")
+        if until is not None:
+            rrule.append(f"UNTIL={_format_dates(event, {until})[0]}")
         event.extra.append(ics.ContentLine(name="RRULE", value=";".join(rrule)))
 
         if "except_on" in repeat:

@@ -34,10 +34,6 @@ def test_errors():
     assert "Invalid custom ICS" in str(e)
 
     with pytest.raises(RuntimeError) as e:
-        event_from_yaml({"begin": begin, "repeat": {"interval": {"weeks": 1}}})
-    assert "must specify end date for repeating events" in str(e)
-
-    with pytest.raises(RuntimeError) as e:
         event_from_yaml({"begin": begin, "repeat": {"interval": {"epochs": 4}}})
     assert "expected interval to be specified in seconds, minutes" in str(e)
 

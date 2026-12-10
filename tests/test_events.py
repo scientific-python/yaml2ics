@@ -96,6 +96,28 @@ def test_until_date_includes_last_day():
     assert extra_lines(event, "EXDATE") == ["EXDATE:20230505T070000Z"]
 
 
+def test_repeat_without_until():
+    """Without `until`, the event repeats without end, and `except_on` still works."""
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Weekly
+            timezone: Europe/Paris
+            begin: 2023-03-10 09:00:00
+            duration: {minutes: 60}
+            repeat:
+              interval:
+                weeks: 1
+              except_on:
+                - 2050-03-11
+            """
+        )
+    )
+    assert extra_lines(event, "RRULE") == ["RRULE:FREQ=WEEKLY"]
+    # 09:00 Paris time is 08:00 UTC in March (UTC+1)
+    assert extra_lines(event, "EXDATE") == ["EXDATE:20500311T080000Z"]
+
+
 @pytest.mark.parametrize(
     "until",
     [
