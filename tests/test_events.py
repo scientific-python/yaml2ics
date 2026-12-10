@@ -365,12 +365,12 @@ def test_event_with_custom_ics():
             summary: Earth Day
             begin: 2021-04-22
             ics: |
-              RRULE:FREQ=YEARLY;UNTIL=20280422T000000
+              RRULE:FREQ=YEARLY;UNTIL=20280422
             """
         )
     )
     event_str = event.serialize()
-    assert "RRULE:FREQ=YEARLY;UNTIL=20280422T000000" in event_str
+    assert "RRULE:FREQ=YEARLY;UNTIL=20280422" in event_str
 
 
 def test_events_with_multiple_timezones():
