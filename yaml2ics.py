@@ -27,13 +27,6 @@ interval_type = {
 }
 
 
-def datetime_to_str(date):
-    if isinstance(date, datetime.datetime):
-        return datetime.datetime.strftime(date, "%Y%m%dT%H%M%S%z")
-    elif isinstance(date, datetime.date):
-        return datetime.datetime.strftime(date, "%Y%m%d%z")
-
-
 def utcnow():
     return datetime.datetime.now(datetime.UTC).replace(tzinfo=dateutil.tz.UTC)
 
@@ -44,18 +37,117 @@ def gettz(tzname: str) -> datetime.tzinfo:
     return _gettz(tzname)
 
 
-# See RFC2445, 4.8.5 REcurrence Component Properties
-# This function can be used to add a list of e.g. exception dates (EXDATE) or
-# recurrence dates (RDATE) to a reoccurring event
-def add_recurrence_property(
-    event: ics.Event, property_name, dates: map, tz: datetime.tzinfo = dateutil.tz.UTC
-):
-    event.extra.append(
-        ics.ContentLine(
-            name=property_name,
-            params={"TZID": [str(ics.Timezone.from_tzinfo(tz))]},
-            value=",".join(dates),
+def _localize(value: datetime.date, tz: datetime.tzinfo) -> datetime.datetime:
+    """Return `value` as a datetime in `tz`; dates map to midnight."""
+    if not isinstance(value, datetime.datetime):
+        value = datetime.datetime.combine(value, datetime.time())
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=tz)
+    return value
+
+
+def _format_dates(event: ics.Event, values: set) -> list[str]:
+    """Format EXDATE / RDATE values: DATEs for all-day events, else UTC DATE-TIMEs."""
+    if event.all_day:
+        return sorted(v.strftime("%Y%m%d") for v in values)
+    return sorted(
+        v.astimezone(dateutil.tz.UTC).strftime("%Y%m%dT%H%M%SZ") for v in values
+    )
+
+
+def _as_date(value: datetime.date) -> datetime.date:
+    return value.date() if isinstance(value, datetime.datetime) else value
+
+
+def _until(event: ics.Event, value: datetime.date) -> datetime.datetime:
+    """Return the last moment at which an occurrence may start (inclusive).
+
+    For all-day events, this is the given day.  For timed events, a date
+    includes the whole day, and a datetime is used as given; both are read
+    in the event timezone, unless the datetime has an offset.
+    """
+    if event.all_day:
+        return _localize(_as_date(value), None)
+    tz = event.begin.tzinfo
+    if isinstance(value, datetime.datetime):
+        return _localize(value, tz)
+    return datetime.datetime.combine(value, datetime.time(23, 59, 59), tzinfo=tz)
+
+
+def _exclusion_dates(
+    event: ics.Event, occurrences: dateutil.rrule.rrule, dates: list
+) -> list[str]:
+    """Return the EXDATE values for the `except_on` entries.
+
+    A datetime selects the occurrence at that moment.  A date selects every
+    occurrence on that day, in the event timezone.  `occurrences` is a
+    dateutil rule that calculates the event's occurrences (in the event
+    timezone).
+
+    Raises RuntimeError if an entry matches no occurrence.
+    """
+
+    def no_match(value):
+        return RuntimeError(
+            f"Error: except_on entry `{value}` does not match any occurrence "
+            f"of event `{event.summary}`"
         )
+
+    if event.all_day:
+        days = {_as_date(d) for d in dates}
+        for day in days:
+            midnight = _localize(day, None)
+            if not occurrences.between(midnight, midnight, inc=True):
+                raise no_match(day)
+        return _format_dates(event, days)
+
+    tz = event.begin.tzinfo
+    instants = set()
+    for d in dates:
+        if isinstance(d, datetime.datetime):
+            instant = _localize(d, tz)
+            matches = occurrences.between(instant, instant, inc=True)
+        else:
+            day_start = _localize(d, tz)
+            day_end = day_start + datetime.timedelta(days=1)
+            matches = [
+                o
+                for o in occurrences.between(day_start, day_end, inc=True)
+                if o.astimezone(tz).date() == d
+            ]
+        if not matches:
+            raise no_match(d)
+        instants.update(matches)
+    return _format_dates(event, instants)
+
+
+def _addition_dates(event: ics.Event, dates: list) -> list[str]:
+    """Return the RDATE values for the `also_on` entries.
+
+    A datetime adds an occurrence at that moment.  A date adds an occurrence
+    at the event's start time on that day, in the event timezone.
+    """
+    if event.all_day:
+        return _format_dates(event, {_as_date(d) for d in dates})
+
+    begin = event.begin
+    tz = begin.tzinfo
+    instants = {
+        _localize(d, tz)
+        if isinstance(d, datetime.datetime)
+        else datetime.datetime.combine(d, begin.time(), tzinfo=tz)
+        for d in dates
+    }
+    return _format_dates(event, instants)
+
+
+# See RFC 5545, 3.8.5 Recurrence Component Properties
+def add_recurrence_property(event: ics.Event, property_name: str, dates: list[str]):
+    if not dates:
+        return
+    params = {"VALUE": ["DATE"]} if event.all_day else {}
+    event.extra.append(
+        ics.ContentLine(name=property_name, params=params, value=",".join(dates))
     )
 
 
@@ -115,38 +207,33 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
                 "hours, days, weeks, months, or years only",
             )
 
-        if "until" not in repeat:
-            raise RuntimeError("Error: must specify end date for repeating events")
+        freq = interval_type[interval_measure]
+        count = interval[interval_measure]
+        until = _until(event, repeat["until"]) if "until" in repeat else None
 
-        # This causes zero-length events, I guess overriding whatever duration
-        # might have been specified
-        # event.end = d.get('end', None)
-
-        rrule = dateutil.rrule.rrule(
-            freq=interval_type[interval_measure],
-            interval=interval[interval_measure],
-            until=repeat.get("until"),
-            dtstart=d["begin"],
+        # Rule that calculates the event's occurrences (in the event timezone)
+        occurrences = dateutil.rrule.rrule(
+            freq=freq, interval=count, until=until, dtstart=event.begin
         )
 
-        rrule_lines = str(rrule).split("\n")
-        rrule_dtstart = [line for line in rrule_lines if line.startswith("DTSTART")][0]
-        rrule_dtstart = rrule_dtstart + "Z"
-        rrule_rrule = [line for line in rrule_lines if line.startswith("RRULE")][0]
-        event.extra.append(
-            ics.ContentLine(
-                name=rrule_rrule.split(":", 1)[0],
-                value=rrule_rrule.split(":", 1)[1],
-            )
-        )
+        rrule = [f"FREQ={dateutil.rrule.FREQNAMES[freq]}"]
+        if count != 1:
+            rrule.append(f"INTERVAL={count}")
+        if until is not None:
+            rrule.append(f"UNTIL={_format_dates(event, {until})[0]}")
+        event.extra.append(ics.ContentLine(name="RRULE", value=";".join(rrule)))
 
         if "except_on" in repeat:
-            exdates = [datetime_to_str(rdate) for rdate in repeat["except_on"]]
-            add_recurrence_property(event, "EXDATE", exdates, tz)
+            add_recurrence_property(
+                event,
+                "EXDATE",
+                _exclusion_dates(event, occurrences, repeat["except_on"]),
+            )
 
         if "also_on" in repeat:
-            rdates = [datetime_to_str(rdate) for rdate in repeat["also_on"]]
-            add_recurrence_property(event, "RDATE", rdates, tz)
+            add_recurrence_property(
+                event, "RDATE", _addition_dates(event, repeat["also_on"])
+            )
 
     if ics_custom:
         for line in ics_custom.split("\n"):

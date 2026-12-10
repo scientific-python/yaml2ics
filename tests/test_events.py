@@ -1,8 +1,18 @@
 import io
 
+import pytest
+
 from yaml2ics import event_from_yaml, files_to_events
 
 from .util import parse_yaml
+
+
+def extra_lines(event, name):
+    return [
+        line.serialize().replace("\r\n ", "")
+        for line in event.extra
+        if line.name == name
+    ]
 
 
 def test_basic_structure():
@@ -46,6 +56,7 @@ def test_all_day_event():
 
 
 def test_rrule():
+    """All-day events end the repeat with a DATE, which includes that day."""
     event = event_from_yaml(
         parse_yaml(
             """
@@ -58,13 +69,85 @@ def test_rrule():
             """
         )
     )
-    event_str = event.serialize()
-    # DTEND exists and is the next day, calendar tools import this
-    # correctly as being a one-day event
-    assert "RRULE:FREQ=YEARLY;UNTIL=20300422T000000" in event_str
+    assert extra_lines(event, "RRULE") == ["RRULE:FREQ=YEARLY;UNTIL=20300422"]
+
+
+def test_until_date_includes_last_day():
+    """A date in `until` includes all occurrences on that day."""
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Weekly
+            timezone: Europe/Paris
+            begin: 2023-03-10 09:00:00
+            duration: {minutes: 60}
+            repeat:
+              interval:
+                weeks: 1
+              until: 2023-05-05
+              except_on:
+                - 2023-05-05
+            """
+        )
+    )
+    # 23:59:59 Paris time is 21:59:59 UTC in May (UTC+2)
+    assert extra_lines(event, "RRULE") == ["RRULE:FREQ=WEEKLY;UNTIL=20230505T215959Z"]
+    # The occurrence on the last day exists, so it can be excluded
+    assert extra_lines(event, "EXDATE") == ["EXDATE:20230505T070000Z"]
+
+
+def test_repeat_without_until():
+    """Without `until`, the event repeats without end, and `except_on` still works."""
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Weekly
+            timezone: Europe/Paris
+            begin: 2023-03-10 09:00:00
+            duration: {minutes: 60}
+            repeat:
+              interval:
+                weeks: 1
+              except_on:
+                - 2050-03-11
+            """
+        )
+    )
+    assert extra_lines(event, "RRULE") == ["RRULE:FREQ=WEEKLY"]
+    # 09:00 Paris time is 08:00 UTC in March (UTC+1)
+    assert extra_lines(event, "EXDATE") == ["EXDATE:20500311T080000Z"]
+
+
+@pytest.mark.parametrize(
+    "until",
+    [
+        "2023-05-05 09:00:00",  # read in the event timezone
+        "2023-05-05 09:00:00 +02:00",  # explicit offset
+    ],
+)
+def test_until_datetime(until):
+    """A datetime in `until` is used as given, and includes an occurrence at it."""
+    yaml = f"""
+        summary: Weekly
+        timezone: Europe/Paris
+        begin: 2023-03-10 09:00:00
+        duration: {{minutes: 60}}
+        repeat:
+          interval:
+            weeks: 1
+          until: {until}
+          except_on:
+            - {until}
+        """
+    event = event_from_yaml(parse_yaml(yaml))
+    # 09:00 Paris time is 07:00 UTC in May (UTC+2)
+    assert extra_lines(event, "RRULE") == ["RRULE:FREQ=WEEKLY;UNTIL=20230505T070000Z"]
+    # The occurrence at `until` exists, so it can be excluded
+    assert extra_lines(event, "EXDATE") == ["EXDATE:20230505T070000Z"]
 
 
 def test_exception():
+    """Dates and datetimes without an offset are read in the event timezone."""
     event = event_from_yaml(
         parse_yaml(
             """
@@ -84,14 +167,181 @@ def test_exception():
             """
         )
     )
-    event_str = event.serialize()
-    # DTEND exists and is the next day, calendar tools import this
-    # correctly as being a one-day event
-    assert (
-        "EXDATE;TZID=/ics.py/2020.1/America/Los_Angeles:20220713,20220714T060000"
-        in event_str
+    # 2022-07-13 removes all six occurrences on that day (Los Angeles time);
+    # 2022-07-14 06:00:00 removes only the 06:00 Los Angeles occurrence
+    assert extra_lines(event, "EXDATE") == [
+        "EXDATE:20220713T090000Z,20220713T130000Z,20220713T170000Z,"
+        "20220713T210000Z,20220714T010000Z,20220714T050000Z,20220714T130000Z"
+    ]
+    # 06:00 Pacific Standard Time is 14:00 UTC
+    assert extra_lines(event, "RDATE") == ["RDATE:20221224T140000Z"]
+
+
+def test_exception_dates_in_utc():
+    """Dates on a UTC event resolve to the event start time."""
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Biweekly call
+            begin: 2022-09-20 23:00:00 +00:00
+            end: 2022-09-21 00:00:00 +00:00
+            repeat:
+              interval:
+                days: 14
+              until: 2025-01-01 00:00:00 +00:00
+              except_on:
+                - 2023-05-30
+              also_on:
+                - 2023-05-31
+            """
+        )
     )
-    assert "RDATE;TZID=/ics.py/2020.1/America/Los_Angeles:20221224T060000" in event_str
+    # Dates resolve to the event's start time on that day
+    assert extra_lines(event, "EXDATE") == ["EXDATE:20230530T230000Z"]
+    assert extra_lines(event, "RDATE") == ["RDATE:20230531T230000Z"]
+
+
+def test_all_day_exception():
+    """All-day events emit except_on/also_on dates with VALUE=DATE.
+
+    All-day events fall on the same date everywhere in the world, so
+    no need to worry about timezones.
+    """
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Earth Day
+            timezone: Asia/Tokyo
+            begin: 2021-04-22
+            repeat:
+              interval:
+                years: 1
+              until: 2030-04-22
+              except_on:
+                - 2025-04-22
+              also_on:
+                - 2025-04-23
+            """
+        )
+    )
+    assert extra_lines(event, "EXDATE") == ["EXDATE;VALUE=DATE:20250422"]
+    assert extra_lines(event, "RDATE") == ["RDATE;VALUE=DATE:20250423"]
+
+
+def test_exception_day_boundaries():
+    """A date excludes occurrences from 00:00 on that day up to 00:00 on the next day.
+
+    The occurrence at 00:00 on the date is excluded; the one at 00:00 on the
+    next day is kept.
+    """
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Twice daily
+            timezone: America/Los_Angeles
+            begin: 2022-07-01 00:00:00
+            duration: {minutes: 60}
+            repeat:
+              interval:
+                hours: 12
+              until: 2022-07-31
+              except_on:
+                - 2022-07-13
+            """
+        )
+    )
+    # Los Angeles is at UTC-7 in July:
+    # 00:00 and 12:00 on 13 July are 07:00 and 19:00 UTC, and are excluded;
+    # 00:00 on 14 July is 07:00 UTC on 14 July, and is kept
+    assert extra_lines(event, "EXDATE") == ["EXDATE:20220713T070000Z,20220713T190000Z"]
+
+
+def test_exception_with_explicit_offset():
+    """An offset in `except_on`, as in `begin`, selects that exact moment."""
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Biweekly call
+            begin: 2022-09-20 23:00:00 +00:00
+            end: 2022-09-21 00:00:00 +00:00
+            repeat:
+              interval:
+                days: 14
+              until: 2025-01-01 00:00:00 +00:00
+              except_on:
+                - 2023-05-30 23:00:00 +00:00
+            """
+        )
+    )
+    assert extra_lines(event, "EXDATE") == ["EXDATE:20230530T230000Z"]
+
+
+def test_exception_across_dst():
+    """Exclusions use the UTC offset of their own date, not of `begin`."""
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Weekly
+            timezone: America/Los_Angeles
+            begin: 2022-07-01 10:00:00
+            duration: {minutes: 60}
+            repeat:
+              interval:
+                weeks: 1
+              until: 2022-12-31
+              except_on:
+                - 2022-07-08 10:00:00
+                - 2022-12-02 10:00:00
+                - 2022-12-09
+            """
+        )
+    )
+    # 10:00 Los Angeles is 17:00 UTC in summer (UTC-7) and 18:00 UTC in winter (UTC-8)
+    assert extra_lines(event, "EXDATE") == [
+        "EXDATE:20220708T170000Z,20221202T180000Z,20221209T180000Z"
+    ]
+
+
+@pytest.mark.parametrize(
+    "except_on",
+    [
+        "2022-07-12",  # no occurrence on that day
+        "2022-07-05 11:00:00",  # wrong time
+        "2022-12-02 10:00:00 -07:00",  # summer offset in winter
+    ],
+)
+def test_exception_without_occurrence(except_on):
+    """An `except_on` entry that matches no occurrence raises an error."""
+    yaml = f"""
+        summary: Weekly
+        timezone: America/Los_Angeles
+        begin: 2022-07-01 10:00:00
+        duration: {{minutes: 60}}
+        repeat:
+          interval:
+            weeks: 1
+          until: 2022-12-31
+          except_on:
+            - {except_on}
+        """
+    with pytest.raises(RuntimeError, match="does not match any occurrence"):
+        event_from_yaml(parse_yaml(yaml))
+
+
+def test_all_day_exception_without_occurrence():
+    """An all-day `except_on` date that matches no occurrence raises an error."""
+    yaml = """
+        summary: Earth Day
+        begin: 2021-04-22
+        repeat:
+          interval:
+            years: 1
+          until: 2030-04-22
+          except_on:
+            - 2025-04-23
+        """
+    with pytest.raises(RuntimeError, match="does not match any occurrence"):
+        event_from_yaml(parse_yaml(yaml))
 
 
 def test_event_with_time_range():
@@ -137,12 +387,12 @@ def test_event_with_custom_ics():
             summary: Earth Day
             begin: 2021-04-22
             ics: |
-              RRULE:FREQ=YEARLY;UNTIL=20280422T000000
+              RRULE:FREQ=YEARLY;UNTIL=20280422
             """
         )
     )
     event_str = event.serialize()
-    assert "RRULE:FREQ=YEARLY;UNTIL=20280422T000000" in event_str
+    assert "RRULE:FREQ=YEARLY;UNTIL=20280422" in event_str
 
 
 def test_events_with_multiple_timezones():

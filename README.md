@@ -60,6 +60,44 @@ events:
       In this meeting we will ...
 ```
 
+## Recurring events
+
+```yaml
+- summary: Team meeting
+  begin: 2022-07-01 10:00:00
+  duration:
+    minutes: 60
+  repeat:
+    interval:
+      weeks: 1 # seconds, minutes, hours, days, weeks, months, or years
+    until: 2022-12-31 # optional
+    except_on:
+      - 2022-07-15 # all occurrences on that day
+      - 2022-07-22 10:00:00 # only the occurrence at that time
+    also_on:
+      - 2022-07-16 # at the event start time
+      - 2022-07-23 14:00:00
+```
+
+- `until` is optional; without it, the event repeats without end.
+  `until` is inclusive. A date includes all occurrences that start on
+  or before that day. A date and time includes all occurrences that
+  start at or before that time.
+- `except_on` removes occurrences. A date removes all occurrences on
+  that day. A date and time removes the occurrence that starts at that
+  time. Each entry must match an occurrence; if not, `yaml2ics` stops
+  with an error.
+- `also_on` adds occurrences. A date adds an occurrence at the event
+  start time on that day. A date and time adds an occurrence at that
+  time.
+- Dates and times are read in the event timezone, unless they include
+  an offset. A day is a day in the event timezone. Viewers in other
+  timezones see the same occurrences removed or added.
+
+Lines under an `ics` field are copied to the event as written. For an
+all-day event, a custom `RRULE` must use a date for `UNTIL`
+(`UNTIL=20280422`, not `UNTIL=20280422T000000`).
+
 ## Timezones
 
 The event timezone can be specified in three ways (in reverse order of precedence):
