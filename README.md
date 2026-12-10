@@ -79,8 +79,9 @@ events:
       - 2022-07-23 14:00:00
 ```
 
-- `until` is inclusive. A date includes all occurrences on that day.
-  A date and time includes an occurrence that starts at that time.
+- `until` is inclusive. A date includes all occurrences that start on
+  or before that day. A date and time includes all occurrences that
+  start at or before that time.
 - `except_on` removes occurrences. A date removes all occurrences on
   that day. A date and time removes the occurrence that starts at that
   time. Each entry must match an occurrence; if not, `yaml2ics` stops
