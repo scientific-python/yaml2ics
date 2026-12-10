@@ -17,7 +17,7 @@ Features include:
 - ics fields: name, summary, description, location, timezone, repeat
 - Specify event start+end or start+duration
 - Recurring events (basic support)
-- All-day events
+- All-day events, also over multiple days
 - Timezone specification (default or per-event)
 
 ## Installation
@@ -60,7 +60,23 @@ events:
       In this meeting we will ...
 ```
 
-## Timezones
+### All-day events
+
+An event is all-day if `begin` is a date without a time:
+
+```yaml
+- summary: Earth Day
+  begin: 2025-04-22
+
+- summary: Conference
+  begin: 2025-07-07
+  end: 2025-07-11  # last day of the event, included
+```
+
+For a multi-day event, give the last day as `end`, or give a
+`duration` in days. All-day events have no timezone.
+
+### Timezones
 
 The event timezone can be specified in three ways (in reverse order of precedence):
 
@@ -86,8 +102,7 @@ understood by, e.g., Google Calendar.
 
 ## Contributing
 
-Contributions are welcomed! This project is still in active development
-and should be considered beta.
+Contributions are welcomed!
 
 To install the development version, fork the source of the project and make an
 editable install:
@@ -108,6 +123,6 @@ Generate a coverage report with:
 pytest --cov-report term-missing --cov yaml2ics
 ```
 
-[black](https://github.com/psf/black) and other linters are used to auto-format
+[ruff](https://docs.astral.sh/ruff/) and other linters are used to auto-format
 files (and enforced by CI). To install the git hooks, use `pre-commit install`.
-To run the tests/auto-formatting manually, use `pre-commit run --all-files`.
+To run the auto-formatting manually, use `pre-commit run --all-files`.
