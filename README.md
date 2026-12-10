@@ -17,7 +17,7 @@ Features include:
 - ics fields: name, summary, description, location, timezone, repeat
 - Specify event start+end or start+duration
 - Recurring events (basic support)
-- All-day events
+- All-day events, also over multiple days
 - Timezone specification (default or per-event)
 
 ## Installation
@@ -59,6 +59,22 @@ events:
     description: |
       In this meeting we will ...
 ```
+
+## All-day events
+
+An event is all-day if `begin` is a date without a time:
+
+```yaml
+- summary: Earth Day
+  begin: 2025-04-22
+
+- summary: Conference
+  begin: 2025-07-07
+  end: 2025-07-11 # last day of the event, included
+```
+
+For a multi-day event, give the last day as `end`, or give a
+`duration` in days. All-day events have no timezone.
 
 ## Timezones
 

@@ -75,6 +75,19 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
     for key in d:
         d[key] = d[key].strip() if isinstance(d[key], str) else d[key]
 
+    # A date without a time, or a time without an end, gives an all-day event
+    all_day = not isinstance(d.get("begin"), datetime.datetime) or not (
+        "duration" in d or "end" in d
+    )
+
+    if all_day and "end" in d:
+        if isinstance(d["end"], datetime.datetime):
+            raise RuntimeError(
+                "Error: all-day event (begin is a date) must have a date as end"
+            )
+        # `end` is the last day of the event; DTEND is the day after it
+        d["end"] = d["end"] + datetime.timedelta(days=1)
+
     # See https://icspy.readthedocs.io/en/stable/api.html#event
     #
     # Keywords:
@@ -95,8 +108,7 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
     if not tz:
         tz = dateutil.tz.UTC
 
-    # Handle all-day events
-    if not ("duration" in d or "end" in d):
+    if all_day:
         event.make_all_day()
 
     if repeat:

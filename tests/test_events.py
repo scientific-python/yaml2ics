@@ -1,5 +1,7 @@
 import io
 
+import pytest
+
 from yaml2ics import event_from_yaml, files_to_events
 
 from .util import parse_yaml
@@ -43,6 +45,59 @@ def test_all_day_event():
     assert "DTSTART;VALUE=DATE:20210422" in event_str
     # ics 0.8.0 does have DTEND that is the next day.
     # assert 'DTEND' not in event_str
+
+
+@pytest.mark.parametrize(
+    "length, expected",
+    [
+        ("end: 2025-01-02", "DTEND;VALUE=DATE:20250103"),
+        ("duration: {days: 2}", "DURATION:P2D"),
+    ],
+)
+def test_multi_day_all_day_event(length, expected):
+    """An event with dates for `begin` and `end` or a duration spans whole days."""
+    event = event_from_yaml(
+        parse_yaml(
+            f"""
+            summary: New Year holidays
+            timezone: America/Los_Angeles
+            begin: 2025-01-01
+            {length}
+            """
+        )
+    )
+    event_str = event.serialize()
+    assert "DTSTART;VALUE=DATE:20250101" in event_str
+    # `end` is the last day (2 January); DTEND is exclusive (3 January)
+    assert expected in event_str
+
+
+def test_all_day_event_with_end_on_begin():
+    """An all-day event that ends on its begin date spans one day."""
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: New Year
+            begin: 2025-01-01
+            end: 2025-01-01
+            """
+        )
+    )
+    assert "DTEND;VALUE=DATE:20250102" in event.serialize()
+
+
+def test_all_day_event_with_time_end():
+    """An all-day event with a date and time as `end` raises an error."""
+    with pytest.raises(RuntimeError, match="must have a date as end"):
+        event_from_yaml(
+            parse_yaml(
+                """
+                summary: New Year
+                begin: 2025-01-01
+                end: 2025-01-02 12:00:00
+                """
+            )
+        )
 
 
 def test_rrule():
