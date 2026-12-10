@@ -56,6 +56,7 @@ def test_all_day_event():
 
 
 def test_rrule():
+    """All-day events end the repeat with a DATE, which includes that day."""
     event = event_from_yaml(
         parse_yaml(
             """
@@ -68,10 +69,59 @@ def test_rrule():
             """
         )
     )
-    event_str = event.serialize()
-    # DTEND exists and is the next day, calendar tools import this
-    # correctly as being a one-day event
-    assert "RRULE:FREQ=YEARLY;UNTIL=20300422T000000" in event_str
+    assert extra_lines(event, "RRULE") == ["RRULE:FREQ=YEARLY;UNTIL=20300422"]
+
+
+def test_until_date_includes_last_day():
+    """A date in `until` includes all occurrences on that day."""
+    event = event_from_yaml(
+        parse_yaml(
+            """
+            summary: Weekly
+            timezone: Europe/Paris
+            begin: 2023-03-10 09:00:00
+            duration: {minutes: 60}
+            repeat:
+              interval:
+                weeks: 1
+              until: 2023-05-05
+              except_on:
+                - 2023-05-05
+            """
+        )
+    )
+    # 23:59:59 Paris time is 21:59:59 UTC in May (UTC+2)
+    assert extra_lines(event, "RRULE") == ["RRULE:FREQ=WEEKLY;UNTIL=20230505T215959Z"]
+    # The occurrence on the last day exists, so it can be excluded
+    assert extra_lines(event, "EXDATE") == ["EXDATE:20230505T070000Z"]
+
+
+@pytest.mark.parametrize(
+    "until",
+    [
+        "2023-05-05 09:00:00",  # read in the event timezone
+        "2023-05-05 09:00:00 +02:00",  # explicit offset
+    ],
+)
+def test_until_datetime(until):
+    """A datetime in `until` is used as given, and includes an occurrence at it."""
+    yaml = f"""
+        summary: Weekly
+        timezone: Europe/Paris
+        begin: 2023-03-10 09:00:00
+        duration: {{minutes: 60}}
+        repeat:
+          interval:
+            weeks: 1
+          until: {until}
+          except_on:
+            - {until}
+        """
+    event = event_from_yaml(parse_yaml(yaml))
+    # 09:00 Paris time is 07:00 UTC in May (UTC+2)
+    assert extra_lines(event, "RRULE") == ["RRULE:FREQ=WEEKLY;UNTIL=20230505T070000Z"]
+    # The occurrence at `until` exists, so it can be excluded
+    assert extra_lines(event, "EXDATE") == ["EXDATE:20230505T070000Z"]
 
 
 def test_exception():

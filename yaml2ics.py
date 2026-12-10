@@ -59,6 +59,21 @@ def _as_date(value: datetime.date) -> datetime.date:
     return value.date() if isinstance(value, datetime.datetime) else value
 
 
+def _until(event: ics.Event, value: datetime.date) -> datetime.datetime:
+    """Return the last moment at which an occurrence may start (inclusive).
+
+    For all-day events, this is the given day.  For timed events, a date
+    includes the whole day, and a datetime is used as given; both are read
+    in the event timezone, unless the datetime has an offset.
+    """
+    if event.all_day:
+        return _localize(_as_date(value), None)
+    tz = event.begin.tzinfo
+    if isinstance(value, datetime.datetime):
+        return _localize(value, tz)
+    return datetime.datetime.combine(value, datetime.time(23, 59, 59), tzinfo=tz)
+
+
 def _exclusion_dates(
     event: ics.Event, occurrences: dateutil.rrule.rrule, dates: list
 ) -> list[str]:
@@ -195,37 +210,22 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
         if "until" not in repeat:
             raise RuntimeError("Error: must specify end date for repeating events")
 
-        # This causes zero-length events, I guess overriding whatever duration
-        # might have been specified
-        # event.end = d.get('end', None)
+        freq = interval_type[interval_measure]
+        count = interval[interval_measure]
+        until = _until(event, repeat["until"])
 
-        rrule = dateutil.rrule.rrule(
-            freq=interval_type[interval_measure],
-            interval=interval[interval_measure],
-            until=repeat.get("until"),
-            dtstart=d["begin"],
+        # Rule that calculates the event's occurrences (in the event timezone)
+        occurrences = dateutil.rrule.rrule(
+            freq=freq, interval=count, until=until, dtstart=event.begin
         )
 
-        rrule_lines = str(rrule).split("\n")
-        rrule_dtstart = [line for line in rrule_lines if line.startswith("DTSTART")][0]
-        rrule_dtstart = rrule_dtstart + "Z"
-        rrule_rrule = [line for line in rrule_lines if line.startswith("RRULE")][0]
-        event.extra.append(
-            ics.ContentLine(
-                name=rrule_rrule.split(":", 1)[0],
-                value=rrule_rrule.split(":", 1)[1],
-            )
-        )
+        rrule = [f"FREQ={dateutil.rrule.FREQNAMES[freq]}"]
+        if count != 1:
+            rrule.append(f"INTERVAL={count}")
+        rrule.append(f"UNTIL={_format_dates(event, {until})[0]}")
+        event.extra.append(ics.ContentLine(name="RRULE", value=";".join(rrule)))
 
         if "except_on" in repeat:
-            # Rule that calculates the event's occurrences (in the event timezone),
-            # used to find and check the occurrences in `except_on`
-            occurrences = dateutil.rrule.rrule(
-                freq=interval_type[interval_measure],
-                interval=interval[interval_measure],
-                until=_localize(repeat["until"], event.begin.tzinfo),
-                dtstart=event.begin,
-            )
             add_recurrence_property(
                 event,
                 "EXDATE",
