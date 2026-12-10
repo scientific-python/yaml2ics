@@ -108,6 +108,15 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
     if not tz:
         tz = dateutil.tz.UTC
 
+    if all_day and "duration" in d and event.duration % datetime.timedelta(days=1):
+        begin = d["begin"]
+        raise RuntimeError(
+            f"Error: event `{d.get('summary')}` begins on a date without a time, "
+            "so it is an all-day event, and its duration must be in whole days. "
+            "If this is *not* an all-day event, did you forget to set a start time? "
+            f"For example: `begin: {begin} 10:00:00`"
+        )
+
     if all_day:
         event.make_all_day()
 

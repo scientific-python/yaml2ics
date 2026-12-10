@@ -100,6 +100,21 @@ def test_all_day_event_with_time_end():
         )
 
 
+@pytest.mark.parametrize("duration", ["{minutes: 60}", "{days: 1, hours: 2}"])
+def test_all_day_event_with_partial_day_duration(duration):
+    """An all-day event with a duration that is not whole days raises an error."""
+    with pytest.raises(RuntimeError, match="duration must be in whole days"):
+        event_from_yaml(
+            parse_yaml(
+                f"""
+                summary: Weekly meeting
+                begin: 2026-01-13
+                duration: {duration}
+                """
+            )
+        )
+
+
 def test_rrule():
     event = event_from_yaml(
         parse_yaml(
