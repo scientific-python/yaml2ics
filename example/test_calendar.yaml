@@ -57,6 +57,11 @@ events:
         years: 1
       until: 2030-04-22
 
+  # Multi-day all-day event; `end` is the last day
+  - summary: Conference
+    begin: 2022-07-11
+    end: 2022-07-15
+
   # Event with custom RRULE
   - summary: Another day
     begin: 2021-04-22
