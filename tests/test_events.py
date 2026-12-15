@@ -48,7 +48,7 @@ def test_all_day_event():
 
 
 @pytest.mark.parametrize(
-    "length, expected",
+    ("length", "expected"),
     [
         ("end: 2025-01-02", "DTEND;VALUE=DATE:20250103"),
         ("duration: {days: 2}", "DURATION:P2D"),

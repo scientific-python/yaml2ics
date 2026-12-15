@@ -70,7 +70,7 @@ An event is all-day if `begin` is a date without a time:
 
 - summary: Conference
   begin: 2025-07-07
-  end: 2025-07-11  # last day of the event, included
+  end: 2025-07-11 # last day of the event, included
 ```
 
 For a multi-day event, give the last day as `end`, or give a
