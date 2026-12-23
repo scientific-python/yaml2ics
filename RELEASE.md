@@ -18,6 +18,7 @@ Example `version number`
       export PREVIOUS=<previous version number>
       export ORG="scientific-python"
       export REPO="yaml2ics"
+      export LOG="CHANGELOG.md"
 
 - Autogenerate release notes
 
