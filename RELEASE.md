@@ -43,10 +43,11 @@ Example `version number`
 
 - Push the new meta-data to github:
 
-      git push --tags origin main
+      git push --atomic origin main v${VERSION}
 
   where `origin` is the name of the `github.com:scientific-python/yaml2ics`
-  repository
+  repository. The tag starts the PyPI upload; `--atomic` prevents a tag push
+  if GitHub rejects `main`.
 
 - Create release from tag
 
