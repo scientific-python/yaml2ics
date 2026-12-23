@@ -1,3 +1,37 @@
+# yaml2ics 0.4
+
+## Enhancements
+
+- Support multi-day all-day events ([#148](https://github.com/scientific-python/yaml2ics/pull/148))
+- Make repeat until inclusive; write UNTIL per RFC 5545 ([#147](https://github.com/scientific-python/yaml2ics/pull/147))
+
+## Bug Fixes
+
+- Fix EXDATE/RDATE (`except_on`/`also_on`) for dates and UTC events ([#146](https://github.com/scientific-python/yaml2ics/pull/146))
+
+## Documentation
+
+- Describe how to use UTC ([#133](https://github.com/scientific-python/yaml2ics/pull/133))
+
+## Maintenance
+
+- Update ics-py ([#144](https://github.com/scientific-python/yaml2ics/pull/144))
+- Remove all usage of `url` field ([#130](https://github.com/scientific-python/yaml2ics/pull/130))
+
+## Contributors
+
+3 authors added to this release (alphabetically):
+
+- Brigitta Sipőcz ([@bsipocz](https://github.com/bsipocz))
+- Jarrod Millman ([@jarrodmillman](https://github.com/jarrodmillman))
+- Stefan van der Walt ([@stefanv](https://github.com/stefanv))
+
+3 reviewers added to this release (alphabetically):
+
+- Brigitta Sipőcz ([@bsipocz](https://github.com/bsipocz))
+- Jarrod Millman ([@jarrodmillman](https://github.com/jarrodmillman))
+- Stefan van der Walt ([@stefanv](https://github.com/stefanv))
+
 # [v0.3](https://github.com/scientific-python/yaml2ics/tree/v0.3)
 
 ## Enhancements
