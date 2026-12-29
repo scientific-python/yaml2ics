@@ -335,7 +335,12 @@ def main(argv: list):
 
     calendar = files_to_calendar(files)
 
-    print(calendar.serialize())
+    # The serializer already uses CRLF. Windows text output would add a second CR.
+    content = calendar.serialize() + "\r\n"
+    if hasattr(sys.stdout, "buffer"):
+        sys.stdout.buffer.write(content.encode("utf-8"))
+    else:  # Text-only streams such as io.StringIO
+        sys.stdout.write(content)
 
 
 def cli():
