@@ -230,6 +230,9 @@ def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
 
         freq = interval_type[interval_measure]
         count = interval[interval_measure]
+        if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
+            raise RuntimeError("Error: repeat interval must be a positive integer")
+
         until = _until(event, repeat["until"]) if "until" in repeat else None
 
         # Rule that calculates the event's occurrences (in the event timezone)

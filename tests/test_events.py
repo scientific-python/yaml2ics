@@ -503,3 +503,11 @@ def test_events_without_timezone():
     events, _ = files_to_events([f])
     assert events[0].begin.tzname() in ("UTC", "Coordinated Universal Time")
     assert events[1].begin.tzname() in ("UTC", "Coordinated Universal Time")
+
+
+@pytest.mark.parametrize("interval", [0, -1, 1.5, True, "2"])
+def test_invalid_repeat_interval(interval):
+    data = parse_yaml("summary: Standup\nbegin: 2025-06-02")
+    data["repeat"] = {"interval": {"weeks": interval}}
+    with pytest.raises(RuntimeError, match="positive integer"):
+        event_from_yaml(data)
