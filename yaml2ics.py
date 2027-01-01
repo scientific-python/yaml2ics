@@ -152,7 +152,8 @@ def add_recurrence_property(event: ics.Event, property_name: str, dates: list[st
 
 
 def event_from_yaml(event_yaml: dict, tz: datetime.tzinfo = None) -> ics.Event:
-    d = event_yaml
+    # YAML aliases can refer to the same mapping more than once.
+    d = event_yaml.copy()
     repeat = d.pop("repeat", None)
     ics_custom = d.pop("ics", None)
 

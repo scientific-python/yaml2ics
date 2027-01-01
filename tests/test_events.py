@@ -15,6 +15,21 @@ def extra_lines(event, name):
     ]
 
 
+def test_reused_yaml_event_keeps_repeat_and_end():
+    source = io.StringIO(
+        "events:\n"
+        "  - &session\n"
+        "    summary: Workshop\n"
+        "    begin: 2025-06-02\n"
+        "    end: 2025-06-03\n"
+        "    repeat: {interval: {weeks: 1}}\n"
+        "  - *session\n"
+    )
+    first, second = files_to_events([source])[0]
+    assert extra_lines(second, "RRULE") == extra_lines(first, "RRULE")
+    assert second.end == first.end
+
+
 def test_basic_structure():
     event = event_from_yaml(
         parse_yaml(
